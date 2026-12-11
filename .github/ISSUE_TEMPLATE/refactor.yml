@@ -1,4 +1,4 @@
-name: Refactor
+name: Propose a refactor
 description: Propose a code quality or architecture improvement
 labels: ["refactor"]
 body:
