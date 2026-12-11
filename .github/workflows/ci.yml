@@ -60,23 +60,17 @@ jobs:
             echo "MODE=generic" >> "$GITHUB_ENV"
           fi
 
-      - name: protoc
+      - name: tools
         if: env.MODE != 'custom'
         uses: taiki-e/install-action@v2
         with:
-          tool: protoc@3.35.1
+          tool: nextest,llvm-cov,cargo-deny,cargo-machete,protoc@3.35.1
 
       - name: taskit
         if: env.MODE == 'taskit'
         run: |
           repo=taskit; cargo install --git "https://github.com/89jobrien/${repo}" taskit --locked
           taskit check ci --fail-fast
-
-      - name: nextest
-        if: env.MODE == 'generic'
-        uses: taiki-e/install-action@v2
-        with:
-          tool: nextest
 
       - name: fmt
         if: env.MODE == 'generic'
