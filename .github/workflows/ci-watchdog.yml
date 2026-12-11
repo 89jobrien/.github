@@ -42,7 +42,7 @@ jobs:
             }
 
             for (const branch of process.env.BRANCHES.split(',').map(s => s.trim()).filter(Boolean)) {
-              const runs = (await github.rest.actions.listWorkflowRuns({ owner, repo, branch, per_page: 100 })).data.workflow_runs
+              const runs = (await github.rest.actions.listWorkflowRunsForRepo({ owner, repo, branch, per_page: 100 })).data.workflow_runs
                 .filter(r => r.name === name);
               if (!runs.length) { core.info(`${branch}: no runs of "${name}" yet`); continue; }
               const latest = runs[0];
