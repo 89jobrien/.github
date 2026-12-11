@@ -60,6 +60,12 @@ jobs:
             echo "MODE=generic" >> "$GITHUB_ENV"
           fi
 
+      - name: protoc
+        if: env.MODE != 'custom'
+        uses: taiki-e/install-action@v2
+        with:
+          tool: protoc@3.35.1
+
       - name: taskit
         if: env.MODE == 'taskit'
         run: |
