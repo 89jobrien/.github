@@ -63,7 +63,7 @@ jobs:
       - name: taskit
         if: env.MODE == 'taskit'
         run: |
-          repo=taskit; cargo install --git "https://github.com/89jobrien/${repo}" --bin taskit --locked
+          repo=taskit; cargo install --git "https://github.com/89jobrien/${repo}" taskit --locked
           taskit check ci --fail-fast
 
       - name: nextest
