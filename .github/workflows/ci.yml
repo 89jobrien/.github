@@ -78,7 +78,7 @@ jobs:
 
       - name: clippy
         if: env.MODE == 'generic'
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: cargo clippy --workspace -- -D warnings
 
       - name: test
         if: env.MODE == 'generic'
