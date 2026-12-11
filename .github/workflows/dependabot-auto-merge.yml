@@ -1,0 +1,30 @@
+name: dependabot-auto-merge
+
+on:
+  workflow_call:
+    inputs:
+      allow-minor:
+        description: "Auto-merge minor-version updates as well as patches (majors always manual)"
+        type: boolean
+        default: true
+
+jobs:
+  auto-merge:
+    name: auto-merge
+    if: github.actor == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - name: metadata
+        id: meta
+        uses: dependabot/fetch-metadata@v2
+
+      - name: enable-auto-merge
+        if: steps.meta.outputs.update-type == 'semver-patch' || (inputs.allow-minor && steps.meta.outputs.update-type == 'semver-minor')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        run: gh pr merge --auto --squash "$PR_URL"
+
+      - name: manual-review
+        if: steps.meta.outputs.update-type == 'semver-major' || (!inputs.allow-minor && steps.meta.outputs.update-type == 'semver-minor')
+        run: echo "manual review required - ${{ steps.meta.outputs.update-type }} for ${{ steps.meta.outputs.dependency-names }} (auto-merge skipped)"

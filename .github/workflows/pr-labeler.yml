@@ -1,0 +1,20 @@
+name: pr-labeler
+
+on:
+  workflow_call:
+    inputs:
+      configuration-path:
+        description: "Path to the labeler config in the caller repository"
+        type: string
+        default: ".github/labeler.yml"
+
+jobs:
+  labeler:
+    name: labeler
+    runs-on: ubuntu-latest
+    steps:
+      - name: labeler
+        uses: actions/labeler@v5
+        with:
+          configuration-path: ${{ inputs.configuration-path }}
+          sync-labels: true

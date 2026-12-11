@@ -1,0 +1,63 @@
+name: pr-triage
+
+on:
+  workflow_call:
+    inputs:
+      assignee:
+        description: "Username to auto-assign opened PRs to (empty disables)"
+        type: string
+        default: "89jobrien"
+
+jobs:
+  triage:
+    name: triage
+    runs-on: ubuntu-latest
+    steps:
+      - name: triage
+        uses: actions/github-script@v7
+        env:
+          ASSIGNEE: ${{ inputs.assignee }}
+        with:
+          script: |
+            const pr = context.payload.pull_request;
+            if (!pr) { core.info('not a pull_request event'); return; }
+            const { owner, repo } = context.repo;
+            const assignee = process.env.ASSIGNEE;
+            if (pr.user.login === 'dependabot[bot]') { core.info('dependabot PR: handled by dependabot-auto-merge'); return; }
+
+            // Size label (additions + deletions).
+            const size = pr.additions + pr.deletions;
+            const bucket = size < 10 ? 'XS' : size < 50 ? 'S' : size < 200 ? 'M' : size < 500 ? 'L' : 'XL';
+            const label = `size/${bucket}`;
+            const sizes = { XS: 'e6f4ea', S: 'a8dab5', M: 'f9e2ae', L: 'f5c6ab', XL: 'e8a2a2' };
+            const existing = (await github.rest.issues.listLabelsForRepo({ owner, repo, per_page: 100 }))
+              .data.map(l => l.name);
+            if (!existing.includes(label)) {
+              try { await github.rest.issues.createLabel({ owner, repo, name: label, color: sizes[bucket] }); }
+              catch (e) { core.warning(`label ${label}: ${e.message}`); }
+            }
+            const current = pr.labels.map(l => l.name);
+            const staleSizes = current.filter(n => n.startsWith('size/') && n !== label);
+            if (staleSizes.length) {
+              for (const n of staleSizes) {
+                await github.rest.issues.removeLabel({ owner, repo, issue_number: pr.number, name: n });
+              }
+            }
+            if (!current.includes(label)) {
+              await github.rest.issues.addLabels({ owner, repo, issue_number: pr.number, labels: [label] });
+            }
+
+            // Auto-assign to the maintainer (not their own PRs).
+            if (assignee && pr.assignees.length === 0 && pr.user.login !== assignee) {
+              try {
+                await github.rest.issues.addAssignees({ owner, repo, issue_number: pr.number, assignees: [assignee] });
+              } catch (e) { core.warning(`auto-assign failed: ${e.message}`); }
+            }
+
+            // Welcome first-time contributors.
+            if (['FIRST_TIMER', 'FIRST_TIME_CONTRIBUTOR'].includes(pr.author_association) && pr.user.login !== assignee) {
+              await github.rest.issues.createComment({
+                owner, repo, issue_number: pr.number,
+                body: `Thanks for your first contribution, @${pr.user.login}! Please make sure the PR template is filled out and CI is green \u2014 a maintainer will take a look soon.`,
+              });
+            }

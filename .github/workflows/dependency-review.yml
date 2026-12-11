@@ -1,0 +1,20 @@
+name: dependency-review
+
+on:
+  workflow_call:
+    inputs:
+      fail-on-severity:
+        description: "Fail when a PR introduces a vulnerability at or above this severity"
+        type: string
+        default: "high"
+
+jobs:
+  review:
+    name: review
+    runs-on: ubuntu-latest
+    steps:
+      - name: review
+        uses: actions/dependency-review-action@v4
+        with:
+          fail-on-severity: ${{ inputs.fail-on-severity }}
+          comment-summary-in-pr: true

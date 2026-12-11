@@ -1,0 +1,66 @@
+name: issue-triage
+
+on:
+  workflow_call:
+    inputs:
+      assignee:
+        description: "Username to auto-assign opened issues to (empty disables)"
+        type: string
+        default: "89jobrien"
+
+jobs:
+  triage:
+    name: triage
+    runs-on: ubuntu-latest
+    steps:
+      - name: triage
+        uses: actions/github-script@v7
+        env:
+          ASSIGNEE: ${{ inputs.assignee }}
+        with:
+          script: |
+            const issue = context.payload.issue;
+            if (!issue || issue.pull_request) { core.info('not an issue event'); return; }
+            const { owner, repo } = context.repo;
+
+            // Ensure standard labels exist so keyword labeling never fails.
+            const standard = [
+              { name: 'bug', color: 'd73a4a' },
+              { name: 'enhancement', color: 'a2eeef' },
+              { name: 'refactor', color: 'e4e669' },
+              { name: 'documentation', color: '0075ca' },
+              { name: 'dependencies', color: '0366d6' },
+              { name: 'stale', color: 'ededed' },
+            ];
+            const existing = (await github.rest.issues.listLabelsForRepo({ owner, repo, per_page: 100 }))
+              .data.map(l => l.name);
+            for (const l of standard) {
+              if (!existing.includes(l.name)) {
+                try { await github.rest.issues.createLabel({ owner, repo, ...l }); }
+                catch (e) { core.warning(`label ${l.name}: ${e.message}`); }
+              }
+            }
+
+            // Keyword labels as a fallback (issue forms usually set one already).
+            const text = `${issue.title}\n${issue.body || ''}`.toLowerCase();
+            const rules = [
+              ['bug', /\b(bug|error|panic|crash|broken|fails?|failure)\b/],
+              ['documentation', /\b(docs?|documentation|readme|typo)\b/],
+              ['dependencies', /\b(dependabot|dependency|dependencies|upgrade|bump)\b/],
+            ];
+            const toAdd = rules
+              .filter(([, re]) => re.test(text))
+              .map(([l]) => l)
+              .filter(l => !issue.labels.some(x => x.name === l));
+            if (toAdd.length) {
+              await github.rest.issues.addLabels({ owner, repo, issue_number: issue.number, labels: toAdd });
+              core.info(`added labels: ${toAdd.join(', ')}`);
+            }
+
+            // Auto-assign to the maintainer (not when they opened it themselves).
+            const assignee = process.env.ASSIGNEE;
+            if (assignee && issue.assignees.length === 0 && issue.user.login !== assignee) {
+              try {
+                await github.rest.issues.addAssignees({ owner, repo, issue_number: issue.number, assignees: [assignee] });
+              } catch (e) { core.warning(`auto-assign failed: ${e.message}`); }
+            }

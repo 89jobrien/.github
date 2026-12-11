@@ -1,0 +1,73 @@
+name: ci-watchdog
+
+on:
+  workflow_call:
+    inputs:
+      workflow-name:
+        description: "Workflow display name to watch (e.g. CI)"
+        type: string
+        default: "CI"
+      branches:
+        description: "Comma-separated branches to watch"
+        type: string
+        default: "main,develop"
+      threshold-hours:
+        description: "Failures older than this (hours) raise an issue"
+        type: number
+        default: 24
+
+jobs:
+  watchdog:
+    name: watchdog
+    runs-on: ubuntu-latest
+    steps:
+      - name: check
+        uses: actions/github-script@v7
+        env:
+          WORKFLOW_NAME: ${{ inputs.workflow-name }}
+          BRANCHES: ${{ inputs.branches }}
+          THRESHOLD_HOURS: ${{ inputs.threshold-hours }}
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const name = process.env.WORKFLOW_NAME;
+            const thresholdMs = Number(process.env.THRESHOLD_HOURS) * 3600e3;
+            const marker = '[ci-watchdog]';
+
+            // Ensure tracking label exists.
+            const labels = (await github.rest.issues.listLabelsForRepo({ owner, repo, per_page: 100 })).data.map(l => l.name);
+            if (!labels.includes('ci-failure')) {
+              try { await github.rest.issues.createLabel({ owner, repo, name: 'ci-failure', color: 'b60205' }); }
+              catch (e) { core.warning(`label ci-failure: ${e.message}`); }
+            }
+
+            for (const branch of process.env.BRANCHES.split(',').map(s => s.trim()).filter(Boolean)) {
+              const runs = (await github.rest.actions.listWorkflowRuns({ owner, repo, branch, per_page: 100 })).data.workflow_runs
+                .filter(r => r.name === name);
+              if (!runs.length) { core.info(`${branch}: no runs of "${name}" yet`); continue; }
+              const latest = runs[0];
+              const title = `${marker} CI failing on ${branch}`;
+              const open = (await github.rest.issues.listForRepo({ owner, repo, state: 'open', labels: ['ci-failure'], per_page: 100 }))
+                .data.find(i => i.title === title);
+
+              if (latest.conclusion === 'failure') {
+                const ageMs = Date.now() - new Date(latest.created_at).getTime();
+                if (ageMs < thresholdMs) { core.info(`${branch}: failing but only ${Math.round(ageMs/3600e3)}h old, below threshold`); continue; }
+                const body = `${name} has been failing on \`${branch}\` for over ${process.env.THRESHOLD_HOURS}h.\n\nLatest run: ${latest.html_url} (sha ${latest.head_sha.slice(0,7)}, ${latest.created_at})`;
+                if (!open) {
+                  await github.rest.issues.create({ owner, repo, title, body, labels: ['ci-failure'] });
+                  core.info(`${branch}: watchdog issue created`);
+                } else {
+                  const comments = (await github.rest.issues.listComments({ owner, repo, issue_number: open.number, per_page: 100 })).data;
+                  const last = comments.length ? new Date(comments[comments.length-1].created_at).getTime() : new Date(open.created_at).getTime();
+                  if (Date.now() - last > 23 * 3600e3) {
+                    await github.rest.issues.createComment({ owner, repo, issue_number: open.number, body });
+                    core.info(`${branch}: watchdog issue updated`);
+                  }
+                }
+              } else if (open) {
+                await github.rest.issues.createComment({ owner, repo, issue_number: open.number, body: `${name} is green again on \`${branch}\` (${latest.html_url}). Closing.` });
+                await github.rest.issues.update({ owner, repo, issue_number: open.number, state: 'closed' });
+                core.info(`${branch}: watchdog issue closed (run ${latest.conclusion})`);
+              }
+            }

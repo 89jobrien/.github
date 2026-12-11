@@ -1,0 +1,94 @@
+name: ci
+
+on:
+  workflow_call:
+    inputs:
+      os:
+        description: "Runner sub-label (matrix it in the caller for multi-OS)"
+        type: string
+        default: "ubuntu-latest"
+      use-taskit:
+        description: "Run taskit check ci when the repo has a taskit.toml (generic cargo gates otherwise)"
+        type: boolean
+        default: true
+      test-command:
+        description: "Custom test command; overrides taskit and generic gates when set"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    name: CI
+    runs-on: ${{ inputs.os }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          components: clippy, rustfmt
+
+      - name: cache
+        uses: Swatinem/rust-cache@v2
+
+      - name: detect
+        env:
+          USE_TASKIT: ${{ inputs.use-taskit }}
+          TEST_COMMAND: ${{ inputs.test-command }}
+        run: |
+          if [ -n "$TEST_COMMAND" ]; then
+            echo "MODE=custom" >> "$GITHUB_ENV"
+          elif [ "$USE_TASKIT" = "true" ] && [ -f taskit.toml ]; then
+            echo "MODE=taskit" >> "$GITHUB_ENV"
+          else
+            echo "MODE=generic" >> "$GITHUB_ENV"
+          fi
+
+      - name: taskit
+        if: env.MODE == 'taskit'
+        run: |
+          repo=taskit; cargo install --git "https://github.com/89jobrien/${repo}" --locked
+          taskit check ci --fail-fast
+
+      - name: nextest
+        if: env.MODE == 'generic'
+        uses: taiki-e/install-action@v2
+        with:
+          tool: nextest
+
+      - name: fmt
+        if: env.MODE == 'generic'
+        run: cargo fmt --all --check
+
+      - name: clippy
+        if: env.MODE == 'generic'
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: test
+        if: env.MODE == 'generic'
+        run: cargo nextest run --workspace
+
+      - name: custom
+        if: env.MODE == 'custom'
+        env:
+          TEST_COMMAND: ${{ inputs.test-command }}
+        run: eval "$TEST_COMMAND"
+
+      - name: snapshots
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: snap-new-${{ github.run_id }}
+          path: "**/*.snap.new"
+          if-no-files-found: ignore
