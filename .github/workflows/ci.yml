@@ -7,6 +7,10 @@ on:
         description: "Runner sub-label (matrix it in the caller for multi-OS)"
         type: string
         default: "ubuntu-latest"
+      toolchain:
+        description: "Rust toolchain channel (current dtolnay/rust-toolchain requires this explicitly)"
+        type: string
+        default: "stable"
       use-taskit:
         description: "Run taskit check ci when the repo has a taskit.toml (generic cargo gates otherwise)"
         type: boolean
@@ -37,6 +41,7 @@ jobs:
       - name: toolchain
         uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: ${{ inputs.toolchain }}
           components: clippy, rustfmt
 
       - name: cache
